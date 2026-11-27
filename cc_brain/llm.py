@@ -21,10 +21,11 @@ import time
 from pathlib import Path
 
 from .config import get_llm_config
+from .paths import DATA
 
 logger = logging.getLogger("cc-brain")
 
-LOG = Path.home() / ".cc-brain" / "logs" / "llm.jsonl"
+LOG = DATA / "logs" / "llm.jsonl"
 COOLDOWN_S = 900          # skip a provider this long after a hard failure (no credit, down, auth)
 AGY_MAX_PROMPT = 400_000  # argv limit is ~1 MB on macOS; bigger prompts go to the next provider
 MAX_CALL_S = 180          # wall-clock cap per provider attempt (llm.max_call_seconds overrides)

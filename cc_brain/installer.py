@@ -17,15 +17,17 @@ import sys
 from pathlib import Path
 
 import click
+from .paths import DATA, DSH_HOME, IS_DEFAULT, PROFILE
 
 HOME = Path.home()
-DATA = HOME / ".cc-brain"
 CONFIG = DATA / "config.json"
 ENV_FILE = DATA / ".env"
 LOG_DIR = DATA / "logs"
 BACKUP = DATA / "backup"
 
-LABEL = os.environ.get("CC_BRAIN_SERVICE_LABEL", "io.ccbrain.daemon")  # override only for tests
+# one launchd agent per profile; env override only for tests
+LABEL = os.environ.get("CC_BRAIN_SERVICE_LABEL",
+                       "io.ccbrain.daemon" if IS_DEFAULT else f"io.ccbrain.daemon.{PROFILE}")
 LEGACY_LABELS = ("io.ccbrain.agent",)  # v1 menu-bar app
 LAUNCH_AGENTS = HOME / "Library" / "LaunchAgents"
 SYSTEMD_UNIT = HOME / ".config" / "systemd" / "user" / "cc-brain.service"
@@ -251,6 +253,8 @@ def _plist(label, binary):
                  "/usr/local/bin", "/usr/bin", "/bin"]
     path = ":".join(dict.fromkeys(path_dirs))
     log = LOG_DIR / "daemon.log"
+    profile_env = "" if IS_DEFAULT else (f"\n    <key>CC_BRAIN_HOME</key><string>{DATA}</string>"
+                                         f"\n    <key>DSH_HOME</key><string>{DSH_HOME}</string>")
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -266,7 +270,7 @@ def _plist(label, binary):
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>{path}</string>
-    <key>HOME</key><string>{HOME}</string>
+    <key>HOME</key><string>{HOME}</string>{profile_env}
   </dict>
 </dict>
 </plist>
@@ -431,6 +435,12 @@ def mcp_targets():
 def setup_mcp(interactive):
     _step("MCP server registration")
     binary = bin_path()
+    if not IS_DEFAULT:
+        # never overwrite the shared clients' "cc-brain" entry from a secondary profile
+        entry = {"command": binary, "args": ["mcp"], "env": {"CC_BRAIN_HOME": str(DATA)}}
+        _warn(f"profile '{PROFILE}': not touching shared MCP configs. Add to this profile's agent "
+              f'(e.g. the dsh home at {DSH_HOME}): {{"mcpServers": {{"cc-brain": {json.dumps(entry)}}}}}')
+        return
     targets = mcp_targets()
     if not targets:
         _warn("no MCP client found (Pi, Claude Code). Register manually: "

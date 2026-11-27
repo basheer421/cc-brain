@@ -18,6 +18,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from .brain import KINDS, Brain
+from .paths import WIKI
 
 logger = logging.getLogger("cc-brain")
 
@@ -90,7 +91,7 @@ def _paginate(base, title, rows, grouped):
 
 def render(config, brain=None, commit=True):
     brain = brain or Brain(config["brain_db"], config)
-    wiki = Path(config.get("wiki_dir", str(Path.home() / "llm-wiki"))).expanduser()
+    wiki = Path(config.get("wiki_dir", str(WIKI))).expanduser()
     groups = defaultdict(list)
     for r in brain.live_facts():
         groups[_page_for(r)].append(r)

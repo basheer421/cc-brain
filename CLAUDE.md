@@ -51,6 +51,9 @@ GitHub, so **redeploy the site after changing `install.sh`**.
 
 - DB: `~/.cc-brain/brain.db` · Config: `~/.cc-brain/config.json` · Summaries: `~/.cc-brain/summaries/`
 - State: `~/.cc-brain/state/` · Logs: `~/.cc-brain/logs/{daemon.log,llm.jsonl}`
+- **Profiles** (`cc_brain/paths.py`): `CC_BRAIN_HOME=~/.cc-brain-<name>` relocates everything above (wiki → `<home>/wiki`),
+  `DSH_HOME` picks the dsh sessions dir, config `sources` limits watched dirs. `init` under a profile installs
+  launchd `io.ccbrain.daemon.<name>` and does NOT touch shared MCP configs (prints the entry instead).
 
 ## Installer testing
 

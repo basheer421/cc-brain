@@ -1,8 +1,9 @@
 import json
 import os
 from pathlib import Path
+from .paths import DATA, WIKI
 
-_ENV_FILE = Path.home() / ".cc-brain" / ".env"
+_ENV_FILE = DATA / ".env"
 if _ENV_FILE.exists():
     for line in _ENV_FILE.read_text().splitlines():
         line = line.strip()
@@ -10,20 +11,21 @@ if _ENV_FILE.exists():
             k, v = line.split("=", 1)
             os.environ[k.strip()] = v.strip()
 
-CONFIG_PATH = Path.home() / ".cc-brain" / "config.json"
+CONFIG_PATH = DATA / "config.json"
 
 DEFAULTS = {
     "extraction_mode": "smart",
     "debounce_seconds": 3,
-    "summary_dir": str(Path.home() / ".cc-brain" / "summaries"),
-    "error_log": str(Path.home() / ".cc-brain" / "logs" / "errors.log"),
-    "wiki_dir": str(Path.home() / "llm-wiki"),
-    "queue_dir": str(Path.home() / ".cc-brain" / "queue"),
-    "state_dir": str(Path.home() / ".cc-brain" / "state"),
-    "search_db": str(Path.home() / ".cc-brain" / "search.db"),
-    "brain_db": str(Path.home() / ".cc-brain" / "brain.db"),
+    "sources": ["pi", "hermes", "dsh"],  # session dirs the daemon watches (dsh = $DSH_HOME/sessions)
+    "summary_dir": str(DATA / "summaries"),
+    "error_log": str(DATA / "logs" / "errors.log"),
+    "wiki_dir": str(WIKI),
+    "queue_dir": str(DATA / "queue"),
+    "state_dir": str(DATA / "state"),
+    "search_db": str(DATA / "search.db"),
+    "brain_db": str(DATA / "brain.db"),
     "embedding": {"enabled": True, "url": "http://localhost:11434", "model": "nomic-embed-text"},
-    "pid_file": str(Path.home() / ".cc-brain" / "cc-brain.pid"),
+    "pid_file": str(DATA / "cc-brain.pid"),
     "consolidation_min_interval_s": 900,
     "skills_min_interval_s": 1800,
     "failures_min_interval_s": 1800,

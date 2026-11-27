@@ -11,10 +11,11 @@ import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
+from .paths import DATA, WIKI
 
 logger = logging.getLogger("cc-brain")
 
-STATE_PATH = Path.home() / ".cc-brain" / "state" / "consolidator.json"
+STATE_PATH = DATA / "state" / "consolidator.json"
 PAGE_SIZE_WARN = 10_000
 
 # Optional org banner for new project pages, e.g. "infra facts belong in the org docs repo":
@@ -275,7 +276,7 @@ def _append_changelog(wiki_dir, today, targets):
 
 def consolidate(config, session_info, summary_path, call_api):
     """Extract knowledge from a session summary into llm-wiki."""
-    wiki_dir = Path(config.get("wiki_dir", str(Path.home() / "llm-wiki")))
+    wiki_dir = Path(config.get("wiki_dir", str(WIKI)))
     if not wiki_dir.is_dir():
         return
 
@@ -388,7 +389,7 @@ def consolidate(config, session_info, summary_path, call_api):
 
 def process_suggestion(config, suggestion, call_api):
     """Process a queued agent suggestion by merging it into the wiki."""
-    wiki_dir = Path(config.get("wiki_dir", str(Path.home() / "llm-wiki")))
+    wiki_dir = Path(config.get("wiki_dir", str(WIKI)))
     target = suggestion.get("target", "")
     content = suggestion.get("content", "")
     suggest_type = suggestion.get("type", "add")

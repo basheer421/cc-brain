@@ -20,6 +20,7 @@ from mcp.types import TextContent, Tool
 from .brain import KINDS, Brain
 from .config import load_config
 from .queue import _has_secrets
+from .paths import WIKI
 
 RECALL_DESC = (
     "IMPORTANT: query this BEFORE suggesting, planning, debugging or asking the user about past work. "
@@ -74,7 +75,7 @@ def run_mcp(config=None):
         config = load_config()
 
     server = Server("cc-brain")
-    wiki_dir = Path(config.get("wiki_dir", str(Path.home() / "llm-wiki")))
+    wiki_dir = Path(config.get("wiki_dir", str(WIKI)))
     brain = Brain(config["brain_db"], config)
 
     proj_prop = {"type": "string", "description": "Repo slug to boost, e.g. my-api, web (optional)"}

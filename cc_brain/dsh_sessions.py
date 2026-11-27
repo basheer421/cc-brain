@@ -14,15 +14,16 @@ from pathlib import Path
 import zstandard
 
 from .pi_sessions import MAX_DELTA_CHARS, PiSessionTracker
+from .paths import DATA, DSH_HOME
 
 logger = logging.getLogger("cc-brain")
 
-DSH_SESSIONS_DIR = Path.home() / ".dsh" / "sessions"
+DSH_SESSIONS_DIR = DSH_HOME / "sessions"
 SESSION_FILE = "session.v4.jsonl.zstd"
 MAX_TOOL_CHARS = 200
 # The dsh auto-recall hook runs sandboxed (workspace-write: temp dirs only), so it logs to a temp file;
 # the daemon appends those lines to the shared auto-recall log.
-RECALL_LOG = Path.home() / ".cc-brain" / "logs" / "auto-recall.jsonl"
+RECALL_LOG = DATA / "logs" / "auto-recall.jsonl"
 RECALL_FALLBACK = "cc-brain-dsh-recall/auto-recall.jsonl"
 
 

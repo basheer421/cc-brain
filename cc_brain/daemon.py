@@ -22,6 +22,7 @@ from .dsh_sessions import is_session_file as is_dsh_session_file
 from . import jobs
 from .queue import list_pending, remove
 from .render import render
+from .paths import WIKI
 
 logger = logging.getLogger("cc-brain")
 
@@ -67,7 +68,7 @@ def _maintenance(config):
     brain = _brain(config)
     try:
         logger.info("sleep: %s", sleep(config, _call_api, brain=brain, max_calls=60))
-        brain.index_docs(config.get("wiki_dir", str(Path.home() / "llm-wiki")))
+        brain.index_docs(config.get("wiki_dir", str(WIKI)))
         render(config, brain=brain)
     except Exception:
         logger.exception("daily maintenance failed")
@@ -208,7 +209,7 @@ def run_daemon(config_path=None):
 
     # Index hand-written skill docs; backfill any missing embeddings (no-op when Ollama is down)
     brain = _brain(config)
-    wiki_dir = config.get("wiki_dir", str(Path.home() / "llm-wiki"))
+    wiki_dir = config.get("wiki_dir", str(WIKI))
     logger.info("docs: %d chunks; embedded facts=%d episodes=%d", brain.index_docs(wiki_dir),
                 brain.embed_missing("facts"), brain.embed_missing("episodes"))
 
@@ -218,16 +219,19 @@ def run_daemon(config_path=None):
     dsh_tracker = DshSessionTracker(config, _call_api, on_summary)
     handler = SessionHandler(config, pi_tracker, dsh_tracker)
 
-    if PI_SESSIONS_DIR.exists():
+    # per-profile: a second profile usually watches only its own dsh home, not the shared Pi/Hermes dirs
+    sources = set(config.get("sources", ["pi", "hermes", "dsh"]))
+    dirs = {"pi": PI_SESSIONS_DIR, "hermes": HERMES_SESSION_DIR, "dsh": DSH_SESSIONS_DIR}
+    if "pi" in sources and PI_SESSIONS_DIR.exists():
         cutoff = time.time() - 3600
         for f in PI_SESSIONS_DIR.glob("*/*.jsonl"):
             if f.stat().st_mtime > cutoff:
                 pi_tracker.mark(f)
-    if DSH_SESSIONS_DIR.exists():
+    if "dsh" in sources and DSH_SESSIONS_DIR.exists():
         logger.info("dsh: %d sessions queued (unchanged ones are skipped by seq)", dsh_tracker.mark_unseen())
 
-    for d in (PI_SESSIONS_DIR, HERMES_SESSION_DIR, DSH_SESSIONS_DIR):
-        if d.exists():
+    for name, d in dirs.items():
+        if name in sources and d.exists():
             observer.schedule(handler, str(d), recursive=True)
             logger.info("Watching %s", d)
 
