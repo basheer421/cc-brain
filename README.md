@@ -58,7 +58,18 @@ See [`docs/cc-brain-design.md`](docs/cc-brain-design.md) for every design choice
 | `correct(id, text)` / `forget(id)` | Retire a wrong or outdated fact. The old version is kept as history |
 | `wiki_search`, `wiki_read`, `wiki_list`, `wiki_suggest` | Compatibility with v2 clients |
 
-`cc-brain init` registers the MCP server with Pi and Claude Code for you. DeepSeek Harness: see [dsh-plugins](https://github.com/basheer421/dsh-plugins#memory-cc-brain). For other clients:
+`cc-brain init` registers the MCP server with Pi and Claude Code for you. For DeepSeek Harness, add this to
+`~/.dsh/profiles/desktop/cordis.patch.yml` (absolute path from `which cc-brain`) and restart DSH. The daemon
+already reads `~/.dsh/sessions` (or `$DSH_HOME/sessions`):
+
+```yaml
+- insert:
+    - id: mcp-cc-brain
+      name: "@deepseek-ai/dsh-mcp-client"
+      config: { serverName: cc-brain, transport: stdio, command: /Users/you/.local/bin/cc-brain, args: [ mcp ] }
+```
+
+For other clients:
 
 ```json
 { "mcpServers": { "cc-brain": { "command": "cc-brain", "args": ["mcp"] } } }
