@@ -6,7 +6,7 @@ Long-term memory for AI coding agents. A background daemon watches your agent se
 **atomic facts** and **time-indexed episodes**, and serves them back to any agent over **MCP**. Answers come
 back as ~2 KB of ranked facts, so agents can afford to check memory before every task.
 
-Learns from **Pi** and **Hermes** sessions. Serves memory to any MCP client (Pi, Claude Code, Hermes, ...).
+Learns from **Pi**, **Hermes** and **DeepSeek Harness** sessions. Serves memory to any MCP client (Pi, Claude Code, Hermes, DeepSeek Harness, ...).
 
 **Website:** [cc-brain.bachir.me](https://cc-brain.bachir.me)  ·  **Design paper:** [`docs/cc-brain-design.md`](docs/cc-brain-design.md)
 
@@ -58,7 +58,7 @@ See [`docs/cc-brain-design.md`](docs/cc-brain-design.md) for every design choice
 | `correct(id, text)` / `forget(id)` | Retire a wrong or outdated fact. The old version is kept as history |
 | `wiki_search`, `wiki_read`, `wiki_list`, `wiki_suggest` | Compatibility with v2 clients |
 
-`cc-brain init` registers the MCP server with Pi and Claude Code for you. For other clients:
+`cc-brain init` registers the MCP server with Pi and Claude Code for you. DeepSeek Harness: see [dsh-plugins](https://github.com/basheer421/dsh-plugins#memory-cc-brain). For other clients:
 
 ```json
 { "mcpServers": { "cc-brain": { "command": "cc-brain", "args": ["mcp"] } } }
