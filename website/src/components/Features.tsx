@@ -38,7 +38,7 @@ const features: Feature[] = [
     label: 'Your model, your cost',
     heading: 'Bring the model you already pay for.',
     description:
-      'Bring any model: cc-brain ships a pinned pi, so whatever pi can log in to works (OpenCode Go, Anthropic, OpenAI, Google, OpenRouter, Ollama). An ordered model chain falls back when one is out of credit or rate-limited. Search embeddings run locally on Ollama.',
+      'cc-brain ships a pinned pi, so any model pi can log in to works (OpenCode Go, Anthropic, OpenAI, Google, OpenRouter, Ollama). An ordered model chain falls back when one is out of credit or rate-limited. Search embeddings run locally on Ollama.',
     illustration: unboxing,
   },
 ]

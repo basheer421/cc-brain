@@ -6,7 +6,10 @@ Long-term memory for AI coding agents. A background daemon watches your agent se
 **atomic facts** and **time-indexed episodes**, and serves them back to any agent over **MCP**. Answers come
 back as ~2 KB of ranked facts, so agents can afford to check memory before every task.
 
-Learns from **Pi**, **Hermes** and **DeepSeek Harness** sessions. Serves memory to any MCP client (Pi, Claude Code, Hermes, DeepSeek Harness, ...).
+Learns from **Pi**, **Hermes** and **DeepSeek Harness** sessions. Serves memory to any MCP client (Claude Code,
+OpenCode, Pi, DeepSeek Harness, Hermes, ...). Thinks with **any model you already pay for**: the LLM work runs
+through a bundled [pi](https://github.com/earendil-works/pi), so OpenCode Go, Anthropic, OpenAI, Google,
+OpenRouter or a local Ollama all work.
 
 **Website:** [cc-brain.bachir.me](https://cc-brain.bachir.me)  ·  **Design paper:** [`docs/cc-brain-design.md`](docs/cc-brain-design.md)
 
@@ -28,10 +31,10 @@ returns only the claims that matter:
 ## How it works
 
 ```
-agent sessions ──watchdog──▶ summarizer (bounded; truncated output is never saved)
+agent sessions ──watchdog──▶ summarizer via pi (any model; truncated output is never saved)
                                 │
                                 ├─▶ episodes    chunks of each session summary, by day and project
-                                └─▶ memory ops  LLM decides ADD / UPDATE / SUPERSEDE / NOOP against related facts
+                                └─▶ memory ops  model decides ADD / UPDATE / SUPERSEDE / NOOP against related facts
                                                   │
                                        ~/.cc-brain/brain.db  (SQLite + FTS5 + local embeddings)
                                                   │
