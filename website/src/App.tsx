@@ -1,4 +1,5 @@
 import Hero from './components/Hero'
+import DemoVideo from './components/DemoVideo'
 import Distinction from './components/Distinction'
 import Convergence from './components/Convergence'
 import Features from './components/Features'
@@ -8,6 +9,7 @@ export default function App() {
   return (
     <main className="bg-black">
       <Hero />
+      <DemoVideo />
       <Distinction />
       <div className="relative h-16 overflow-hidden">
         <svg
