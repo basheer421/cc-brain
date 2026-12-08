@@ -38,7 +38,7 @@ const features: Feature[] = [
     label: 'Your model, your cost',
     heading: 'Bring the model you already pay for.',
     description:
-      'An ordered provider chain with fallbacks: the Antigravity CLI, or any OpenAI-compatible endpoint (OpenRouter, vLLM, a local proxy). Out of credit or rate-limited, it moves to the next one. Search embeddings run locally on Ollama.',
+      'Bring any model: cc-brain ships a pinned pi, so whatever pi can log in to works (OpenCode Go, Anthropic, OpenAI, Google, OpenRouter, Ollama). An ordered model chain falls back when one is out of credit or rate-limited. Search embeddings run locally on Ollama.',
     illustration: unboxing,
   },
 ]

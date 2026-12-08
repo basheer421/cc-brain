@@ -12,7 +12,7 @@ from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
 from .brain import Brain
-from .config import load_config, get_llm_config
+from .config import load_config
 from .consolidator import _load_state, _save_state
 from .memory_ops import consolidate as memory_ops, sleep
 from .mcp_server import _kind_from_target, _project_from_target
@@ -75,7 +75,7 @@ def _maintenance(config):
 
 
 def _call_api(config, messages, task="default", json_mode=False, meta=None):
-    """Provider chain (agy -> Meridian -> OpenRouter); see llm.py. Never returns truncated text."""
+    """pi model chain; see llm.py. Never returns truncated text."""
     from .llm import call_api
     return call_api(config, messages, task=task, json_mode=json_mode, meta=meta)
 

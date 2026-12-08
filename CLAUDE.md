@@ -10,11 +10,11 @@ each choice was made and the measurements behind it.
 
 - `cc_brain/brain.py` — store: facts, episodes, docs, aliases; hybrid recall (BM25 + dense, RRF, re-rank)
 - `cc_brain/memory_ops.py` — write path (ADD/UPDATE/SUPERSEDE/NOOP + paraphrase gate) and nightly `sleep`
-- `cc_brain/llm.py` — provider chain (`config.llm.chain`), cooldowns, `llm.jsonl` attempt log
+- `cc_brain/llm.py` — all LLM calls via a bare, bundled pi (`~/.cc-brain/pi`, pinned in `installer.PI_VERSION`); model chain (`config.llm.chain`), cooldowns, `llm.jsonl` attempt log
 - `cc_brain/pi_sessions.py`, `daemon.py` — session watching, bounded summarizer, daily maintenance
 - `cc_brain/render.py` — generated Markdown wiki view (≤ 25 KB pages)
 - `cc_brain/mcp_server.py`, `cli.py` — interfaces
-- `cc_brain/installer.py` — `init` / `doctor` / `uninstall` (config, providers, service, MCP, Pi extension); `install.sh` only installs the binary
+- `cc_brain/installer.py` — `init` / `doctor` / `uninstall` (pi install, config, models, service, MCP for Pi/Claude Code/OpenCode, Pi extension); `install.sh` only installs the binary
 - `cc_brain/integrations/pi/cc-brain-recall.ts` — Pi auto-recall extension, shipped as package data and symlinked by `init`
 - `cc_brain/consolidator.py`, `search.py`, `compact.py`, `migrate*.py` — v2 code kept for migration/compat
 - `website/` — Vite + React + Tailwind landing site (Cloudflare Pages, `cc-brain.bachir.me`)

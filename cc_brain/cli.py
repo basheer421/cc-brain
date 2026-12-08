@@ -383,13 +383,24 @@ def mcp(ctx):
     run_mcp(ctx.obj["config"])
 
 
+@main.command(context_settings={"ignore_unknown_options": True, "allow_interspersed_args": False})
+@click.argument("args", nargs=-1, type=click.UNPROCESSED)
+@click.pass_context
+def pi(ctx, args):
+    """Run the bundled pi (e.g. `cc-brain pi` then /login, or `cc-brain pi --list-models`)."""
+    import os
+    from .llm import pi_command
+    cmd = [*pi_command(ctx.obj["config"]), *args]
+    os.execv(cmd[0], cmd)
+
+
 @main.command()
 @click.option("--yes", "-y", is_flag=True, help="No prompts: accept every default")
 @click.option("--no-service", is_flag=True, help="Don't install the background service")
 @click.option("--no-mcp", is_flag=True, help="Don't register the MCP server with agents")
 @click.option("--no-pi-extension", is_flag=True, help="Don't link the Pi auto-recall extension")
 def init(yes, no_service, no_mcp, no_pi_extension):
-    """Set up this machine: config, providers, embeddings, service, MCP, Pi extension. Safe to re-run."""
+    """Set up this machine: pi, config, embeddings, service, MCP, Pi extension. Safe to re-run."""
     from .installer import run_init
     run_init(yes, service=not no_service, mcp=not no_mcp, pi_extension=not no_pi_extension)
 

@@ -2,9 +2,9 @@
 
 install.sh only puts the `cc-brain` binary on disk (uv tool, or pip in a private venv). All machine setup
 lives here so it is idempotent, re-runnable, and testable against a throwaway HOME:
-config + LLM provider detection, local embeddings, background service, MCP registration, Pi extension.
+bundled pi (the LLM backend) + model chain, local embeddings, background service, MCP registration, Pi extension.
 
-Nothing is installed system-wide. Optional tools (uv, Ollama, agy) are detected, never installed.
+Nothing is installed system-wide: pi goes into ~/.cc-brain/pi (pinned). Node and Ollama are detected, never installed.
 """
 
 import json
@@ -21,7 +21,6 @@ from .paths import DATA, DSH_HOME, IS_DEFAULT, PROFILE
 
 HOME = Path.home()
 CONFIG = DATA / "config.json"
-ENV_FILE = DATA / ".env"
 LOG_DIR = DATA / "logs"
 BACKUP = DATA / "backup"
 
@@ -34,13 +33,20 @@ SYSTEMD_UNIT = HOME / ".config" / "systemd" / "user" / "cc-brain.service"
 PIP_VENV = HOME / ".local" / "share" / "cc-brain" / "venv"   # pip fallback location (install.sh)
 
 PI_DIR = HOME / ".pi" / "agent"
+OPENCODE = HOME / ".config" / "opencode"
 PI_EXT = PI_DIR / "extensions" / "cc-brain-recall.ts"
 EXT_SRC = Path(__file__).parent / "integrations" / "pi" / "cc-brain-recall.ts"
 
 EMBED_URL = "http://localhost:11434"
 EMBED_MODEL = "nomic-embed-text"
-OPENROUTER = "https://openrouter.ai/api/v1"
-MERIDIAN = "http://localhost:3456/v1"
+
+PI_PACKAGE = "@earendil-works/pi-coding-agent"
+PI_VERSION = "1.8.0"       # pinned: a pi update must not change cc-brain's calls; bump deliberately
+NODE_MIN = (22, 19)
+# first logged-in match wins at init; cheap + fast models suited to summarising
+PREFERRED_MODELS = ["opencode-go/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash",
+                    "openrouter/deepseek/deepseek-v4.1-flash", "google/gemini-3.8-flash",
+                    "anthropic/claude-haiku-5-5", "openai/gpt-5.6-luna"]
 
 AGENT_SNIPPET = """\
 ## Memory (cc-brain)
@@ -127,77 +133,122 @@ def _install_method():
     return f"python env ({sys.executable})"
 
 
-# ── LLM providers ────────────────────────────────────────────────────────────
+# ── pi (LLM backend) ─────────────────────────────────────────────────────────
 
-def detect_providers():
-    """Providers usable right now, in preference order. Nothing here costs a token."""
-    found = []
-    agy = _find("agy")
-    if agy:
-        found.append({"name": "agy", "type": "agy", "model": "gemini-3.8-flash-low", "timeout": 240, "bin": agy})
-    if _http_ok(f"{MERIDIAN}/models", timeout=1.5):
-        found.append({"name": "meridian", "type": "openai", "api_base_url": MERIDIAN,
-                      "model": "claude-sonnet-5", "json_mode": False, "timeout": 240})
-    if _openrouter_key():
-        found.append(_openrouter_entry())
-    return found
-
-
-def _openrouter_entry():
-    return {"name": "openrouter", "type": "openai", "api_base_url": OPENROUTER,
-            "model": "deepseek/deepseek-v4.1-flash", "extra_body": {"reasoning": {"effort": "low"}}}
+def _node():
+    """(path, version) of a Node >= NODE_MIN, or (None, version-or-None)."""
+    seen = None
+    for cand in dict.fromkeys(filter(None, [shutil.which("node"), "/opt/homebrew/bin/node", "/usr/local/bin/node"])):
+        try:
+            out = subprocess.run([cand, "-p", "process.versions.node + ' ' + process.execPath"],
+                                 capture_output=True, text=True, timeout=10).stdout.split()
+            ver = tuple(int(x) for x in out[0].split(".")[:2])
+        except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+            continue
+        seen = seen or ver
+        if ver >= NODE_MIN:
+            return out[1], ver
+    return None, seen
 
 
-def _openrouter_key():
-    if os.environ.get("OPENROUTER_API_KEY"):
-        return os.environ["OPENROUTER_API_KEY"]
-    if ENV_FILE.exists():
-        for line in ENV_FILE.read_text().splitlines():
-            if line.strip().startswith("OPENROUTER_API_KEY="):
-                return line.split("=", 1)[1].strip()
-    return None
+def _pi_installed_version():
+    from .llm import PI_CLI
+    pkg = _read_json(PI_CLI.parents[2] / "package.json")
+    return (pkg or {}).get("version") if PI_CLI.exists() else None
 
 
-def _save_env_key(name, value):
-    lines = [l for l in (ENV_FILE.read_text().splitlines() if ENV_FILE.exists() else [])
-             if not l.strip().startswith(f"{name}=")]
-    lines.append(f"{name}={value}")
-    ENV_FILE.write_text("\n".join(lines) + "\n")
-    ENV_FILE.chmod(0o600)
+def setup_pi(interactive):
+    """Install the pinned pi into ~/.cc-brain/pi. Returns the node path, or None when pi can't run."""
+    from .llm import PI_HOME
+    _step("pi (LLM backend)")
+    node, ver = _node()
+    if not node:
+        have = f"found {'.'.join(map(str, ver))}" if ver else "not found"
+        _fail(f"Node >= {'.'.join(map(str, NODE_MIN))} needed for pi ({have}): "
+              + ("brew install node" if platform.system() == "Darwin" else "https://nodejs.org") + ", then re-run")
+        return None
+    if _pi_installed_version() == PI_VERSION:
+        _ok(f"pi {PI_VERSION} in {PI_HOME} (node {node})")
+        return node
+    pm = next((m for m in ("pnpm", "bun", "npm") if _find(m)), None)
+    if not pm:
+        _fail("need pnpm, bun or npm to install pi")
+        return None
+    PI_HOME.mkdir(parents=True, exist_ok=True)
+    if not (PI_HOME / "package.json").exists():
+        _write_json(PI_HOME / "package.json", {"name": "cc-brain-pi", "private": True})
+    spec = f"{PI_PACKAGE}@{PI_VERSION}"
+    cmd = {"pnpm": ["pnpm", "add", spec], "bun": ["bun", "add", spec],
+           "npm": ["npm", "install", "--no-fund", "--no-audit", spec]}[pm]
+    r = subprocess.run([_find(pm), *cmd[1:]], cwd=PI_HOME, capture_output=True, text=True)
+    if _pi_installed_version() != PI_VERSION:
+        _fail(f"{pm} add {spec} failed (rc={r.returncode}): {(r.stderr or r.stdout).strip()[-300:]}")
+        return None
+    _ok(f"installed pi {PI_VERSION} into {PI_HOME} with {pm}")
+    return node
 
 
-def setup_config(interactive):
-    _step("Config and LLM providers")
+def pi_models(config=None):
+    """Models pi can use right now (logged-in providers), as 'provider/id'. None when pi can't run."""
+    from .config import load_config
+    from .llm import HardFail, pi_command
+    try:
+        cmd = pi_command(config or load_config())
+        # same bare flags as llm.py: providers registered by pi extensions don't exist in cc-brain's calls
+        r = subprocess.run([*cmd, "--offline", "--no-extensions", "--no-mcp", "--list-models"],
+                           capture_output=True, text=True, timeout=60)
+    except (HardFail, OSError, subprocess.SubprocessError):
+        return None
+    rows = [l.split() for l in r.stdout.splitlines()[1:]]
+    return [f"{row[0]}/{row[1]}" for row in rows if len(row) >= 2]
+
+
+def _pick_chain(models, interactive):
+    env = os.environ.get("CC_BRAIN_MODELS")
+    if env:
+        return [m.strip() for m in env.split(",") if m.strip()]
+    pick = next((m for m in PREFERRED_MODELS if m in models), None)
+    if interactive:
+        providers = sorted({m.split("/", 1)[0] for m in models})
+        click.echo(f"  pi is logged in to: {', '.join(providers) or 'nothing yet'}")
+        ans = click.prompt("  Model for cc-brain (provider/id; comma-separate fallbacks)",
+                           default=pick or "", show_default=bool(pick)).strip()
+        return [m.strip() for m in ans.split(",") if m.strip()]
+    return [pick] if pick else []
+
+
+def setup_config(interactive, node):
+    _step("Config and models")
     for d in ("summaries", "state", "logs", "queue"):
         (DATA / d).mkdir(parents=True, exist_ok=True)
 
+    cfg = {}
     if CONFIG.exists():
         cfg = _read_json(CONFIG)
         if cfg is None:
             _fail(f"{CONFIG} is not valid JSON; fix it and re-run")
             return False
-        chain = (cfg.get("llm") or {}).get("chain")
-        _ok(f"keeping existing {CONFIG} ({len(chain or [])} providers in chain)")
-        return True
-
-    chain = detect_providers()
-    for p in chain:
-        _ok(f"found {p['name']} ({p['model']})")
-    if not any(p["name"] == "openrouter" for p in chain) and interactive:
-        click.echo("  An OpenRouter key adds a pay-per-use fallback (~$2/week at heavy use). Enter to skip.")
-        key = click.prompt("  OpenRouter API key", default="", show_default=False, hide_input=True).strip()
-        if key:
-            _save_env_key("OPENROUTER_API_KEY", key)
-            chain.append(_openrouter_entry())
-            _ok("saved key to ~/.cc-brain/.env (chmod 600)")
-    if not chain:
-        _warn("no LLM provider found: memory search works, but new sessions won't be distilled.")
-        _warn("add one later in ~/.cc-brain/config.json → llm.chain (see README → LLM providers), then `cc-brain doctor`")
-
-    cfg = {"llm": {"chain": chain, "consolidation": {"max_tokens": 12000}}}
-    if any(p["name"] == "openrouter" for p in chain):
-        # the key comes from ~/.cc-brain/.env; it is matched to the chain entry by base URL
-        cfg["llm"]["default"] = {"api_base_url": OPENROUTER, "model": "deepseek/deepseek-v4.1-flash"}
+    llm = cfg.setdefault("llm", {})
+    if node:
+        llm["pi"] = dict(llm.get("pi") or {}, node=node)  # launchd's PATH may not see nvm/fnm node
+    chain = llm.get("chain") or []
+    legacy = [p for p in chain if isinstance(p, dict) and p.get("type") not in (None, "pi")]
+    if chain and not legacy:
+        _ok(f"keeping model chain: {', '.join(p if isinstance(p, str) else p['model'] for p in chain)}")
+    else:
+        if legacy:
+            _ok(f"old provider chain backed up to {_backup(CONFIG)}; switching to pi models")
+        for k in [k for k, v in llm.items() if k == "chain" or (k != "pi" and isinstance(v, dict))]:
+            llm.pop(k)  # old per-task endpoint settings (api_base_url, max_tokens, extra_body) mean nothing to pi
+        models = pi_models({"llm": llm}) if node else None
+        chain = _pick_chain(models or [], interactive)
+        if chain:
+            llm["chain"] = chain
+            _ok(f"model chain: {', '.join(chain)}")
+        else:
+            _warn("no model chosen: memory search works, but new sessions won't be distilled.")
+            _warn("log in with `cc-brain pi` → /login, then re-run `cc-brain init` "
+                  "(or set CC_BRAIN_MODELS=provider/id)")
     _write_json(CONFIG, cfg)
     _ok(f"wrote {CONFIG}")
     return True
@@ -429,7 +480,29 @@ def mcp_targets():
         targets.append(("Claude Code", HOME / ".claude.json", {}))
     if (HOME / ".config" / "mcp" / "mcp.json").exists():
         targets.append(("shared mcp.json", HOME / ".config" / "mcp" / "mcp.json", {}))
+    oc = next((f for f in (OPENCODE / "opencode.json", OPENCODE / "opencode.jsonc") if f.exists()), None)
+    if oc or shutil.which("opencode"):
+        targets.append(("OpenCode", oc or OPENCODE / "opencode.json", {}))
     return targets
+
+
+def _mcp_get(name, data):
+    if name == "OpenCode":  # {"mcp": {"cc-brain": {"type": "local", "command": [bin, "mcp"]}}}
+        e = (data.get("mcp") or {}).get("cc-brain")
+        return e and {"command": (e.get("command") or [""])[0], "args": (e.get("command") or [])[1:]}
+    return (data.get("mcpServers") or {}).get("cc-brain")
+
+
+def _mcp_set(name, data, entry):
+    if name == "OpenCode":
+        data.setdefault("mcp", {})["cc-brain"] = {"type": "local", "command": [entry["command"], *entry["args"]],
+                                                  "enabled": True}
+    else:
+        data.setdefault("mcpServers", {})["cc-brain"] = entry
+
+
+def _mcp_del(name, data):
+    (data.get("mcp" if name == "OpenCode" else "mcpServers") or {}).pop("cc-brain", None)
 
 
 def setup_mcp(interactive):
@@ -443,7 +516,7 @@ def setup_mcp(interactive):
         return
     targets = mcp_targets()
     if not targets:
-        _warn("no MCP client found (Pi, Claude Code). Register manually: "
+        _warn("no MCP client found (Pi, Claude Code, OpenCode). Register manually: "
               f'{{"mcpServers": {{"cc-brain": {{"command": "{binary}", "args": ["mcp"]}}}}}}')
     for name, path, extra in targets:
         data = _read_json(path) if path.exists() else {}
@@ -451,15 +524,14 @@ def setup_mcp(interactive):
             _fail(f"{name}: {path} is not valid JSON; skipped")
             continue
         entry = {"command": binary, "args": ["mcp"], **extra}
-        servers = data.setdefault("mcpServers", {})
-        if servers.get("cc-brain") == entry:
+        if _mcp_get(name, data) == entry:
             _ok(f"{name}: already registered")
             continue
         if interactive and not click.confirm(f"  Register cc-brain with {name} ({path})?", default=True):
             continue
         if path.exists():
             _backup(path)
-        servers["cc-brain"] = entry
+        _mcp_set(name, data, entry)
         _write_json(path, data)
         _ok(f"{name}: registered in {path}")
     if (HOME / ".hermes").exists():
@@ -470,10 +542,10 @@ def remove_mcp():
     removed = []
     for name, path, _ in mcp_targets():
         data = _read_json(path) if path.exists() else None
-        entry = (data or {}).get("mcpServers", {}).get("cc-brain")
+        entry = _mcp_get(name, data) if data else None
         if data and entry and "cc-brain" in str(entry.get("command", "")):
             _backup(path)
-            del data["mcpServers"]["cc-brain"]
+            _mcp_del(name, data)
             _write_json(path, data)
             removed.append(f"MCP entry in {path}")
     return removed
@@ -507,7 +579,8 @@ def remove_pi_extension():
 def run_init(yes, service, mcp, pi_extension):
     interactive = not yes and sys.stdin.isatty()
     click.echo(click.style(f"cc-brain {_version()} setup", bold=True) + f"  ({_install_method()}, {bin_path()})")
-    if not setup_config(interactive):
+    node = setup_pi(interactive)
+    if not setup_config(interactive, node):
         sys.exit(1)
     setup_embeddings(interactive)
     setup_wiki()
@@ -545,27 +618,29 @@ def run_doctor():
         check("fail", f"config missing or invalid: {CONFIG} (run `cc-brain init`)")
         return 1
     cfg = load_config()
-    chain = (cfg.get("llm") or {}).get("chain") or []
+    from .llm import entries
+    node, ver = _node()
+    check("ok" if node else "fail", f"node {'.'.join(map(str, ver)) if ver else 'not found'}"
+          + ("" if node else f" (pi needs >= {'.'.join(map(str, NODE_MIN))})"))
+    pv = _pi_installed_version()
+    if pv:
+        check("ok" if pv == PI_VERSION else "warn",
+              f"pi {pv} bundled" + ("" if pv == PI_VERSION else f" (expected {PI_VERSION}: `cc-brain init`)"))
+    else:
+        check("warn" if _find("pi") else "fail", "bundled pi missing (`cc-brain init`)"
+              + (", falling back to pi on PATH" if _find("pi") else ""))
+    chain = entries(cfg)
+    available = pi_models(cfg) or []
     usable = 0
     for p in chain:
-        name = p.get("name", p.get("type"))
-        if p.get("type") == "agy":
-            agy = p.get("bin") if p.get("bin") and Path(p["bin"]).exists() else shutil.which(p.get("bin", "agy"))
-            ok = bool(agy)
-            check("ok" if ok else "fail", f"provider {name}: {'binary ' + agy if ok else 'binary not found (set an absolute bin)'}")
-        else:
-            url = p.get("api_base_url", "").rstrip("/")
-            local = url.startswith(("http://localhost", "http://127."))
-            key = p.get("api_key") or (_openrouter_key() if "openrouter.ai" in url else None)
-            reach = _http_ok(f"{url}/models", timeout=3)
-            ok = reach and (local or bool(key))
-            why = "reachable" if ok else ("unreachable" if not reach else "no API key (~/.cc-brain/.env)")
-            check("ok" if ok else "warn", f"provider {name}: {url} {why}")
+        ok = p["model"] in available
+        check("ok" if ok else "warn", f"model {p['model']}: "
+              + ("logged in" if ok else "not available in pi (`cc-brain pi` → /login, or check the id)"))
         usable += ok
     if not chain:
-        check("fail", "no LLM provider in llm.chain: new sessions won't be distilled")
+        check("fail", "no model in llm.chain: new sessions won't be distilled (`cc-brain init`)")
     elif not usable:
-        check("fail", "no LLM provider usable right now")
+        check("fail", "no model in llm.chain is usable right now")
 
     models = _ollama_models()
     if models is None:
@@ -602,7 +677,7 @@ def run_doctor():
         check("ok" if pid else "fail", f"daemon: {'running pid ' + str(pid) if pid else 'not running'}")
 
     for name, path, _ in mcp_targets():
-        entry = ((_read_json(path) or {}).get("mcpServers") or {}).get("cc-brain") if path.exists() else None
+        entry = _mcp_get(name, _read_json(path) or {}) if path.exists() else None
         if not entry:
             check("warn", f"MCP: not registered with {name} (`cc-brain init`)")
         elif not Path(entry.get("command", "")).exists() and not shutil.which(entry.get("command", "")):

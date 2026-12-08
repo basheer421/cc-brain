@@ -58,7 +58,7 @@ See [`docs/cc-brain-design.md`](docs/cc-brain-design.md) for every design choice
 | `correct(id, text)` / `forget(id)` | Retire a wrong or outdated fact. The old version is kept as history |
 | `wiki_search`, `wiki_read`, `wiki_list`, `wiki_suggest` | Compatibility with v2 clients |
 
-`cc-brain init` registers the MCP server with Pi and Claude Code for you. For DeepSeek Harness, add this to
+`cc-brain init` registers the MCP server with Pi, Claude Code and OpenCode for you. For DeepSeek Harness, add this to
 `~/.dsh/profiles/desktop/cordis.patch.yml` (absolute path from `which cc-brain`) and restart DSH. The daemon
 already reads `~/.dsh/sessions` (or `$DSH_HOME/sessions`):
 
@@ -81,7 +81,8 @@ For other clients:
 curl -sSL cc-brain.bachir.me | bash
 ```
 
-Requirements: macOS or Linux, and **[uv](https://docs.astral.sh/uv/)** (recommended) or Python 3.10+.
+Requirements: macOS or Linux, **[uv](https://docs.astral.sh/uv/)** (recommended) or Python 3.10+, and
+**Node 22.19+** with pnpm, bun or npm (for the bundled [pi](https://github.com/earendil-works/pi), the LLM backend).
 The installer never installs uv, Python or anything system-wide, and never uses `sudo`:
 
 | You have | It does |
@@ -93,9 +94,9 @@ The installer never installs uv, Python or anything system-wide, and never uses 
 Then it runs `cc-brain init`, which sets up the machine. `init` is safe to re-run, and asks before each change
 (`--yes` accepts the defaults):
 
-1. `~/.cc-brain/config.json` with the LLM providers it finds (agy, a local Meridian proxy, an OpenRouter key)
+1. a pinned **pi** in `~/.cc-brain/pi`, and `~/.cc-brain/config.json` with the model chain (asks which model; see below)
 2. local embeddings: pulls `nomic-embed-text` if Ollama is running (optional; without it recall is keyword-only)
-3. MCP registration for Pi (`~/.pi/agent/mcp-adapter.json` for pi-mcp-adapter, or `mcp.json` on Pi 0.99+) and Claude Code (`~/.claude.json`), with a backup of each file
+3. MCP registration for Pi (`~/.pi/agent/mcp-adapter.json` for pi-mcp-adapter, or `mcp.json` on Pi 0.99+), Claude Code (`~/.claude.json`) and OpenCode (`~/.config/opencode/opencode.json[c]`), with a backup of each file
 4. the **Pi auto-recall extension**, symlinked into `~/.pi/agent/extensions/`, so it updates with cc-brain
 5. a background service: launchd agent `io.ccbrain.daemon` on macOS, systemd user unit on Linux
 6. `cc-brain doctor`, which checks all of the above
@@ -103,7 +104,7 @@ Then it runs `cc-brain init`, which sets up the machine. `init` is safe to re-ru
 It never edits your `AGENTS.md` / `CLAUDE.md`. Instead it prints a 4-line snippet telling your agent when to call `recall`.
 
 ```bash
-cc-brain doctor                       # check providers, embeddings, daemon, MCP, extension
+cc-brain doctor                       # check node, pi, models, embeddings, daemon, MCP, extension
 cc-brain uninstall [--purge]          # remove service, MCP entries, extension (--purge also deletes memory)
 ```
 
@@ -119,37 +120,41 @@ the matching facts above the model's turn: up to 5 on the first prompt, then up 
 chit-chat and slash commands, makes no LLM call, and does nothing if cc-brain is down. Turn it off with
 `CC_BRAIN_AUTO_RECALL=0`. Decisions are logged to `~/.cc-brain/logs/auto-recall.jsonl`.
 
-## LLM providers
+## LLM providers (via pi)
 
-Background work (summaries, memory ops, sleep) goes through an ordered **provider chain**. The first
-provider that answers wins. A hard failure (no credit, auth, rate limit, connection refused) puts that
-provider in a 15-minute cooldown. Truncated output is never used.
+All background work (summaries, memory ops, sleep) goes through a bundled, pinned **pi** run bare (no tools,
+extensions, skills, context files, MCP or saved session). pi owns providers, logins and API keys, so cc-brain
+works with anything pi supports: OpenCode Go, Anthropic, OpenAI, Google, OpenRouter, DeepSeek, Groq, Ollama,
+or custom providers in `~/.pi/agent/models.json`. Logins are shared with `~/.pi/agent`.
+
+```bash
+cc-brain pi            # the bundled pi: type /login and pick your provider
+cc-brain pi --list-models
+cc-brain init          # then pick the model (or CC_BRAIN_MODELS=provider/id,provider/id cc-brain init -y)
+```
+
+`llm.chain` is an ordered list of `provider/id` models. The first that answers wins; a hard failure (auth,
+credit, rate limit) puts that model in a 15-minute cooldown. Truncated output is never used.
 
 ```json
 {
   "llm": {
-    "chain": [
-      { "name": "agy",        "type": "agy",    "model": "gemini-3.8-flash-low", "bin": "/abs/path/to/agy" },
-      { "name": "meridian",   "type": "openai", "api_base_url": "http://localhost:3456/v1", "model": "claude-sonnet-5", "json_mode": false },
-      { "name": "openrouter", "type": "openai", "api_base_url": "https://openrouter.ai/api/v1", "model": "deepseek/deepseek-v4.1-flash" }
-    ],
-    "consolidation": { "max_tokens": 12000 }
+    "chain": ["opencode-go/deepseek-v4.1-flash", { "model": "anthropic/claude-haiku-5-5", "thinking": "off" }],
+    "consolidation": { "thinking": "low" }
   }
 }
 ```
 
-| `type` | Talks to | Notes |
-|---|---|---|
-| `openai` | Any OpenAI-compatible `/chat/completions` (OpenRouter, vLLM, a local proxy) | `api_key` falls back to the top-level key when the base URL matches. Supports `extra_headers` and `extra_body` |
-| `agy` | Google Antigravity CLI (`agy -p`) | Runs in an empty temp dir with tool permissions denied. Use an **absolute `bin` path** under launchd |
-
-Without a `chain`, the legacy single endpoint (`api_base_url`, `api_key`, `model`) is used. Every attempt is
-logged to `~/.cc-brain/logs/llm.jsonl` (provider, status, seconds, token/char counts).
+Entry fields: `model` (required), `thinking` (`off|minimal|low|medium|high`, default `low`), `timeout` (s).
+`llm.<task>.thinking` sets a per-task default. Providers that only exist through a pi *extension* are not
+available (cc-brain runs pi with `--no-extensions`); `cc-brain doctor` checks each model. Every attempt is
+logged to `~/.cc-brain/logs/llm.jsonl` (model, status, seconds, tokens, **$ cost** as reported by pi).
 
 ## CLI
 
 ```
 cc-brain init [-y] | doctor | uninstall   machine setup / health check / removal
+cc-brain pi [args]                        the bundled pi (/login, --list-models)
 cc-brain start [-b] | stop | status       daemon (normally run by the service)
 cc-brain recall "query" [--project P]     facts
 cc-brain timeline --since yesterday       episodes
@@ -180,7 +185,7 @@ uv run python tests/it_summary_truncation.py   # truncated output never overwrit
 uv run python tests/it_mcp.py                  # real stdio MCP round-trip
 uv run python tests/it_consolidate.py          # real summaries -> ops, no duplicate ADDs
 uv run python tests/it_e2e_wiring.py [--live]  # summary -> episode + facts -> recall
-uv run python tests/it_llm_chain.py            # provider order, cooldown, truncation (needs providers up)
+uv run python tests/it_llm_chain.py            # each chain model, fallback, cooldown, truncation (real pi)
 uv run python tests/eval_recall.py             # hit@5 and bytes read: v2 vs BM25 vs hybrid
 ```
 

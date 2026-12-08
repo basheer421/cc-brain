@@ -185,7 +185,33 @@ every bullet became a fact (1,943), and bullet-less section prose became `note` 
 
 Result: 49 pages, the largest 24.8 KB, with 1,945 rendered bullets matching the live facts one for one.
 
-## 9. LLM providers (choice made 2026-10-02)
+## 9. LLM providers
+
+### 9a. pi as the only backend (2026-12-08, supersedes the provider types below)
+
+cc-brain no longer talks to providers itself. It installs a pinned pi (`installer.PI_VERSION`, into
+`~/.cc-brain/pi`) and runs it bare for every call:
+`pi -p --mode json --offline --no-tools --no-extensions --no-skills --no-prompt-templates --no-context-files
+--no-mcp --no-session --no-themes --provider P --model M --thinking T --system-prompt S --append-system-prompt A`,
+with the user message on stdin.
+
+Why: pi already owns providers, logins and keys. One code path replaces agy + OpenAI-compatible + key
+handling, and other users bring whatever provider they have (`cc-brain pi` → `/login`).
+
+Measured / found while switching:
+
+| Finding | Consequence |
+|---|---|
+| `opencode-go/deepseek-v4.1-flash` via pi: 2.5–7 s per call, ~$0.0001 small / ~$0.0006–0.0009 consolidation | Default first model |
+| pi exits 0 on API errors; the error is `stopReason: "error"` + `errorMessage` in the JSON events | Parse events, never trust rc |
+| `--model provider/id` is a fuzzy pattern (`openai/gpt-x` silently resolved to OpenRouter) | Always pass `--provider` and `--model` separately |
+| `--no-context-files` does not stop `~/.pi/agent/APPEND_SYSTEM.md` being appended | Always pass `--append-system-prompt` (explicit append disables discovery) |
+| Providers registered by pi extensions (e.g. a Meridian extension) don't exist under `--no-extensions` | doctor lists models with the same flags |
+| pi in `-p` mode reads stdin when it's a pipe | Prompt goes on stdin (no argv limit); callers must close stdin |
+| The old agy route had been failing silently (agy renamed its models; Meridian's agy gate also rejects agy 1.5.x) | Every chain model is validated by doctor; it_llm_chain calls each one |
+| deepseek-flash is stricter than Sonnet about "one-off values": the synthetic e2e probe got 0 ADDs in ~2/5 live runs (low and medium thinking alike); real summaries gave ops comparable to Sonnet | e2e fixture states a decision + why; `--live` requires ≥ 1 ADD |
+
+### 9b. Original provider chain (choice made 2026-10-02)
 
 The background work is summaries, memory ops and sleep. It needs a model that is good at
 instruction-following and JSON, but it doesn't need frontier reasoning. Options tested on the same real

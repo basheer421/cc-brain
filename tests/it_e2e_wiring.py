@@ -1,7 +1,8 @@
 """Daemon write path end-to-end on a COPY of brain.db: summary -> episode + facts -> recall/timeline.
 
-The LLM is stubbed (fixed memory-ops reply) so this runs without OpenRouter credit; everything
-else is real (Ollama embeddings, FTS, ranking, paraphrase gate). Pass --live to use the real LLM.
+The LLM is stubbed (fixed memory-ops reply, incl. a paraphrase that must be gated) so this runs offline;
+everything else is real (Ollama embeddings, FTS, ranking, paraphrase gate). Pass --live to use the real
+pi model chain (then at least one ADD is required; the model may split the decision into several facts).
 """
 
 import json
@@ -27,7 +28,8 @@ Verify the v3 write path with the walrus-indigo-42 probe.
 - Wired on_summary into the daemon.
 
 ## Key Decisions
-- The walrus-indigo-42 probe host is called `probe-box-7` and listens on port 4471.
+- Decided: all future walrus-indigo-42 e2e runs must target host `probe-box-7` on port 4471, because the
+  CI firewall only allows that host. Pitfall: other hosts time out silently.
 """
 
 
@@ -55,7 +57,8 @@ def main():
     api = daemon._call_api if "--live" in sys.argv else stub_api
     ops = daemon.on_summary(cfg, {"cwd": CWD}, summary, api)
     print("ops:", ops)
-    assert [o for o, _ in ops].count("ADD") == 1, ops
+    adds = [o for o, _ in ops].count("ADD")
+    assert adds == 1 or ("--live" in sys.argv and adds >= 1), ops
 
     b = Brain(cfg["brain_db"], cfg)
     hits = b.recall("which host does the walrus probe run on", project="cc-brain", touch=False)

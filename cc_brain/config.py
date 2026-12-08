@@ -30,16 +30,7 @@ DEFAULTS = {
     "skills_min_interval_s": 1800,
     "failures_min_interval_s": 1800,
     "identity_min_interval_s": 3600,
-    "llm": {
-        "default": {
-            "api_base_url": "",
-            "api_key": "",
-            "model": "qwen3.8-27b",
-            "max_tokens": 4000,
-            "extra_headers": {},
-            "extra_body": {},
-        },
-    },
+    "llm": {"chain": []},  # pi models, e.g. ["opencode-go/deepseek-v4.1-flash"]; see llm.py
 }
 
 
@@ -62,9 +53,6 @@ def load_config(path=None):
             user_config = json.load(f)
         config = _deep_merge(config, user_config)
 
-    if key := os.environ.get("OPENROUTER_API_KEY"):
-        config.setdefault("openrouter_api_key", key)
-
     for d in ("summary_dir", "error_log", "wiki_dir", "queue_dir", "state_dir", "search_db", "brain_db", "pid_file"):
         config[d] = str(Path(config[d]).expanduser())
 
@@ -75,21 +63,3 @@ def load_config(path=None):
 
     return config
 
-
-def get_llm_config(config, task="default"):
-    """Get LLM config for a specific task, falling back to default."""
-    llm = config.get("llm", {})
-    default = llm.get("default", {})
-    task_config = llm.get(task, {})
-    merged = {**default, **task_config}
-
-    # Legacy top-level keys for backward compat
-    if not merged.get("api_base_url"):
-        merged["api_base_url"] = config.get("api_base_url", "")
-    if not merged.get("api_key"):
-        merged["api_key"] = config.get("api_key", "") or config.get("openrouter_api_key", "")
-    if not merged.get("model") or merged["model"] == DEFAULTS["llm"]["default"]["model"]:
-        if config.get("model"):
-            merged["model"] = config["model"]
-
-    return merged
